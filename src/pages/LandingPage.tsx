@@ -269,8 +269,8 @@ const LandingPage = () => {
          
          <div className="container mx-auto max-w-6xl grid grid-cols-1 md:grid-cols-3 gap-12 relative z-10">
             <div className="space-y-6">
-                <div className="flex items-center gap-3">
-                    <div><img src={logo} alt="Al-Mustapha Logo" className="w-16 h-16 rounded-full" /></div>
+                <div className="flex md:flex-col items-center  space-between gap-3">
+                    <div><img src={logo} alt="Al-Mustapha Logo" className="w-16 h-16 md:w-24 md:h-24 rounded-full" /></div>
                     <h2 className="font-bold text-2xl text-white">Almustapha Model Schools</h2>
                 </div>
                 <p className="text-yellow-200/80 ">Knowledge Is Light</p>

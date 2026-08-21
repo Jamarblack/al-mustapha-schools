@@ -15,6 +15,7 @@ import TeacherDashboard from "./pages/TeacherDashboard";
 import StudentDashboard from "./pages/studentDashboard";
 import AccountingDashboard from "./pages/AccountingDashboard";
 import VoiceAssistant from "./components/VoiceAssistant";
+import { Analytics } from "@vercel/analytics/react"
 
 const queryClient = new QueryClient();
 
@@ -43,6 +44,7 @@ const App = () => (
     <TooltipProvider>
       <Toaster />
       <Sonner />
+      <Analytics/>
       <BrowserRouter>
       <VoiceAssistant />
         <Routes>
