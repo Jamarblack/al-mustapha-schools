@@ -5,11 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import CallChip, { type CallChipStatus } from "@/components/ui/CallChip";
 import { useToast } from "@/hooks/use-toast";
 import { LogOut, Download, Loader2, User, BookOpen, Upload, Phone, Calendar, Hash, CreditCard, Menu, X, Wallet } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import logo from "/Almustapha.png";
-
 
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
@@ -20,6 +20,8 @@ const StudentDashboard = () => {
   const [student, setStudent] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [fetchChipStatus, setFetchChipStatus] = useState<CallChipStatus>("idle");
+  const [pdfChipStatus, setPdfChipStatus] = useState<CallChipStatus>("idle");
   
   // Navigation State
   const [activeView, setActiveView] = useState("results");
@@ -59,24 +61,34 @@ const StudentDashboard = () => {
 
   const fetchResults = async () => {
     setLoading(true);
-    const { data: res } = await supabase.from('academic_results')
-        .select(`*, subject:subjects(name)`)
-        .eq('student_id', student.id)
-        .eq('session', selectedSession)
-        .eq('term', selectedTerm)
-        .eq('is_approved', true);
-    
-    setResults(res || []);
+    setFetchChipStatus("running");
+    try {
+      const { data: res, error: resError } = await supabase.from('academic_results')
+          .select(`*, subject:subjects(name)`)
+          .eq('student_id', student.id)
+          .eq('session', selectedSession)
+          .eq('term', selectedTerm)
+          .eq('is_approved', true);
+      if (resError) throw resError;
+      
+      setResults(res || []);
 
-    const { data: details } = await supabase.from('report_card_details')
-        .select('*')
-        .eq('student_id', student.id)
-        .eq('session', selectedSession)
-        .eq('term', selectedTerm)
-        .maybeSingle();
-    
-    setReportDetails(details);
-    setLoading(false);
+      const { data: details, error: detailsError } = await supabase.from('report_card_details')
+          .select('*')
+          .eq('student_id', student.id)
+          .eq('session', selectedSession)
+          .eq('term', selectedTerm)
+          .maybeSingle();
+      if (detailsError) throw detailsError;
+      
+      setReportDetails(details);
+      setFetchChipStatus("done");
+    } catch (error: any) {
+      setFetchChipStatus("error");
+      toast({ variant: "destructive", title: "Error", description: error.message });
+    } finally {
+      setLoading(false);
+    }
   };
 
   const calculateAge = (dob: string) => {
@@ -123,6 +135,7 @@ const StudentDashboard = () => {
     if (!element) return;
 
     setDownloading(true);
+    setPdfChipStatus("running");
     try {
         const canvas = await html2canvas(element, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
         const pdf = new jsPDF('p', 'mm', 'a4');
@@ -133,9 +146,11 @@ const StudentDashboard = () => {
         const finalHeight = imgHeight > pdfHeight ? pdfHeight : imgHeight;
         pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, pdfWidth, finalHeight);
         pdf.save(`Result_${student.full_name}_${selectedTerm}.pdf`);
+        setPdfChipStatus("done");
         toast({ title: "Success", description: "Result downloaded successfully." });
     } catch (error) {
         console.error(error);
+        setPdfChipStatus("error");
         toast({ variant: "destructive", title: "Error", description: "Failed to generate PDF." });
     } finally {
         setDownloading(false);
@@ -146,13 +161,13 @@ const StudentDashboard = () => {
 
   const NavItems = () => (
     <>
-      <button onClick={() => { setActiveView("results"); setIsMobileMenuOpen(false); }} className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${activeView === "results" ? "bg-blue-600 text-white font-bold" : "text-gray-600 hover:bg-slate-100"}`}>
+      <button onClick={() => { setActiveView("results"); setIsMobileMenuOpen(false); }} className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${activeView === "results" ? "bg-green-900 text-white font-bold" : "text-gray-600 hover:bg-slate-200"}`}>
         <BookOpen className="w-5 h-5" /> Academic Results
       </button>
-      <button onClick={() => { setActiveView("payment"); setIsMobileMenuOpen(false); }} className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${activeView === "payment" ? "bg-blue-600 text-white font-bold" : "text-gray-600 hover:bg-slate-100"}`}>
+      <button onClick={() => { setActiveView("payment"); setIsMobileMenuOpen(false); }} className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${activeView === "payment" ? "bg-green-900 text-white font-bold" : "text-gray-600 hover:bg-slate-200"}`}>
         <CreditCard className="w-5 h-5" /> School Fees
       </button>
-      <button onClick={() => { setActiveView("profile"); setIsMobileMenuOpen(false); }} className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${activeView === "profile" ? "bg-blue-600 text-white font-bold" : "text-gray-600 hover:bg-slate-100"}`}>
+      <button onClick={() => { setActiveView("profile"); setIsMobileMenuOpen(false); }} className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${activeView === "profile" ? "bg-green-900 text-white font-bold" : "text-gray-600 hover:bg-slate-200"}`}>
         <User className="w-5 h-5" /> My Profile
       </button>
     </>
@@ -183,7 +198,7 @@ const StudentDashboard = () => {
       </aside>
 
       {/* --- MOBILE HEADER & MENU --- */}
-      <div className="md:hidden flex flex-col w-full fixed top-0 z-30 bg-white border-b print:hidden">
+      <div className="md:hidden flex flex-col w-full fixed top-0 left-0 z-30 bg-white border-b print:hidden">
         <div className="flex items-center justify-between p-4">
             <div className="flex items-center gap-2">
                 <img src={logo} alt="School Logo" className="w-8 h-8 object-contain"/>
@@ -223,25 +238,58 @@ const StudentDashboard = () => {
             {/* --- VIEW 1: RESULTS --- */}
             {activeView === "results" && (
                 <div className="space-y-6">
-                    <div className="flex flex-col md:flex-row gap-4 justify-between items-start md:items-end print:hidden w-full bg-white p-4 rounded-xl border shadow-sm">
-                        <div className="flex flex-col sm:flex-row gap-4 w-full md:w-auto">
-                            <div className="w-full sm:w-auto">
-                                <span className="text-xs font-bold text-gray-500 block mb-1">Session</span>
-                                <Select value={selectedSession} onValueChange={setSelectedSession}>
-                                    <SelectTrigger className="w-full sm:w-[140px]"><SelectValue /></SelectTrigger>
-                                    <SelectContent><SelectItem value="2024/2025">2024/2025</SelectItem><SelectItem value="2025/2026">2025/2026</SelectItem><SelectItem value="2026/2027">2026/2027</SelectItem></SelectContent>
-                                </Select>
+                    <div className="flex flex-col gap-4 print:hidden w-full bg-white p-4 rounded-xl border shadow-sm">
+                        <div className="flex flex-col md:flex-row gap-4 justify-between items-start md:items-end w-full">
+                            <div className="flex flex-col sm:flex-row gap-4 w-full md:w-auto">
+                                <div className="w-full sm:w-auto">
+                                    <span className="text-xs font-bold text-gray-500 block mb-1">Session</span>
+                                    <Select value={selectedSession} onValueChange={setSelectedSession}>
+                                        <SelectTrigger className="w-full sm:w-[140px]"><SelectValue /></SelectTrigger>
+                                        <SelectContent><SelectItem value="2024/2025">2024/2025</SelectItem><SelectItem value="2025/2026">2025/2026</SelectItem><SelectItem value="2026/2027">2026/2027</SelectItem></SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="w-full sm:w-auto">
+                                    <span className="text-xs font-bold text-gray-500 block mb-1">Term</span>
+                                    <Select value={selectedTerm} onValueChange={setSelectedTerm}>
+                                        <SelectTrigger className="w-full sm:w-[140px]"><SelectValue /></SelectTrigger>
+                                        <SelectContent><SelectItem value="1st Term">1st Term</SelectItem><SelectItem value="2nd Term">2nd Term</SelectItem><SelectItem value="3rd Term">3rd Term</SelectItem></SelectContent>
+                                    </Select>
+                                </div>
+                                <Button onClick={fetchResults} className="w-full sm:w-auto sm:mt-5" disabled={loading}>{loading ? <Loader2 className="animate-spin"/> : "View Result"}</Button>
                             </div>
-                            <div className="w-full sm:w-auto">
-                                <span className="text-xs font-bold text-gray-500 block mb-1">Term</span>
-                                <Select value={selectedTerm} onValueChange={setSelectedTerm}>
-                                    <SelectTrigger className="w-full sm:w-[140px]"><SelectValue /></SelectTrigger>
-                                    <SelectContent><SelectItem value="1st Term">1st Term</SelectItem><SelectItem value="2nd Term">2nd Term</SelectItem><SelectItem value="3rd Term">3rd Term</SelectItem></SelectContent>
-                                </Select>
-                            </div>
-                            <Button onClick={fetchResults} className="w-full sm:w-auto sm:mt-5" disabled={loading}>{loading ? <Loader2 className="animate-spin"/> : "View Result"}</Button>
+                            {results.length > 0 && <Button onClick={handleDownloadPDF} disabled={downloading} className="bg-purple-600 hover:bg-purple-700 text-white w-full md:w-auto"><Download className="w-4 h-4 mr-2"/> {downloading ? "Generating PDF..." : "Download PDF"}</Button>}
                         </div>
-                        {results.length > 0 && <Button onClick={handleDownloadPDF} disabled={downloading} className="bg-blue-600 hover:bg-blue-700 text-white w-full md:w-auto"><Download className="w-4 h-4 mr-2"/> {downloading ? "Generating PDF..." : "Download PDF"}</Button>}
+
+                        {(fetchChipStatus !== "idle" || pdfChipStatus !== "idle") && (
+                          <div className="flex flex-wrap gap-3 pt-1">
+                            {fetchChipStatus !== "idle" && (
+                              <CallChip
+                                icon="search"
+                                name="report"
+                                argument={`${selectedSession} • ${selectedTerm}`}
+                                status={fetchChipStatus}
+                                expectedMs={1100}
+                                surfaceColor="#f8fafc"
+                                color="#14532d"
+                                doneColor="#15803d"
+                                onRetry={fetchResults}
+                              />
+                            )}
+                            {pdfChipStatus !== "idle" && (
+                              <CallChip
+                                icon="file"
+                                name="export_pdf"
+                                argument={`Result_${selectedTerm.replace(/\s+/g, "_")}.pdf`}
+                                status={pdfChipStatus}
+                                expectedMs={1800}
+                                surfaceColor="#faf5ff"
+                                color="#581c87"
+                                doneColor="#7e22ce"
+                                onRetry={handleDownloadPDF}
+                              />
+                            )}
+                          </div>
+                        )}
                     </div>
 
                     {/* THE RESULT SHEET CARD */}
@@ -251,7 +299,7 @@ const StudentDashboard = () => {
                                 {/* SCHOOL HEADER */}
                                 <div className="text-center border-b-2 border-blue-900 pb-4 mb-4">
                                     <div className="flex items-center justify-center gap-4 mb-2">
-                                        <img src={logo} alt="School Logo" className="w-24 h-24 rounded-full object-cover"/>
+                                        <img src={logo} alt="School Logo" className="w-30 h-24 object-cover shadow-lg"/>
                                         <div>
                                             <h1 className="text-3xl font-bold text-green-900 font-serif uppercase tracking-wide">Al-Mustapha Model College</h1>
                                             <p className="text-sm font-semibold text-gray-600">1. Ajao Mustapha Street Idi-Emi, Ogidi Area Ilorin, Kwara State.</p>
@@ -375,7 +423,7 @@ const StudentDashboard = () => {
 
             {/* --- VIEW 3: PROFILE --- */}
             {activeView === "profile" && (
-                <Card className="max-w-3xl mx-auto w-full">
+                <Card className="max-w-3xl mx-auto w-full bg-yellow-100">
                     <CardHeader>
                         <CardTitle>My Student Profile</CardTitle>
                         <CardDescription>View your details and update your passport photograph.</CardDescription>
@@ -420,8 +468,6 @@ const StudentDashboard = () => {
             )}
 
         </div>
-
-       
 
       </main>
     </div>

@@ -8,10 +8,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import CallChip, { type CallChipStatus } from "@/components/ui/CallChip";
 import { useToast } from "@/hooks/use-toast";
-import { LogOut, GraduationCap, School, Loader2, Upload, Baby, FileCheck, FileSpreadsheet, FileText, User, Plus, Settings, Trash2, EyeOff, Eye, ArchiveX, Users, Printer } from "lucide-react";
+import { LogOut, GraduationCap, School, Loader2, Upload, Baby, FileCheck, FileSpreadsheet, FileText, User, Plus, Settings, Trash2, EyeOff, Eye, ArchiveX, Users, Printer, ArrowUpRight } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 
@@ -27,13 +29,16 @@ const HeadTeacherDashboard = () => {
   const [pupils, setPupils] = useState<any[]>([]);
   const [staff, setStaff] = useState<any[]>([]);
   const [primaryClasses, setPrimaryClasses] = useState<any[]>([]);
+  const [allClasses, setAllClasses] = useState<any[]>([]);
   
   const [pendingBatches, setPendingBatches] = useState<any[]>([]);
   const [approvedBatches, setApprovedBatches] = useState<any[]>([]);
   const [selectedBatch, setSelectedBatch] = useState<any>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
 
   const [broadsheetClass, setBroadsheetClass] = useState("");
   const [broadsheetData, setBroadsheetData] = useState<{headers: string[], rows: any[]}|null>(null);
+  const [broadsheetChipStatus, setBroadsheetChipStatus] = useState<CallChipStatus>("idle");
 
   const [newStaff, setNewStaff] = useState({ name: "", email: "", password: "", role: "", section: "primary", phone: "", assignedClass: "unassigned" });
   const [newStudent, setNewStudent] = useState({ name: "", classId: "", parentPhone: "", gender: "Male", dob: "" });
@@ -42,6 +47,13 @@ const HeadTeacherDashboard = () => {
   const [classFilter, setClassFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
 
+  // Promotion States
+  const [promoFromClass, setPromoFromClass] = useState("");
+  const [promoToClass, setPromoToClass] = useState("");
+  const [selectedPromoIds, setSelectedPromoIds] = useState<string[]>([]);
+  const [promoChipStatus, setPromoChipStatus] = useState<CallChipStatus>("idle");
+  const [promoChipLabel, setPromoChipLabel] = useState("");
+
   useEffect(() => {
     const data = localStorage.getItem("staffData");
     if (!data) { navigate("/login"); return; }
@@ -49,9 +61,21 @@ const HeadTeacherDashboard = () => {
     loadData();
   }, []);
 
- const loadData = async () => {
+  useEffect(() => {
+    if (!promoFromClass) {
+      setSelectedPromoIds([]);
+      return;
+    }
+    const classStudents = pupils.filter(p => p.class_id === promoFromClass && p.is_active);
+    setSelectedPromoIds(classStudents.map(s => s.id));
+  }, [promoFromClass, pupils]);
+
+  const loadData = async () => {
     const { data: settings } = await supabase.from('school_settings').select('*').maybeSingle();
     if (settings) setSchoolSettings(settings);
+
+    const { data: allCls } = await supabase.from('classes').select('*').order('name');
+    if (allCls) setAllClasses(allCls);
 
     const { data: cls } = await supabase.from('classes').select('*').neq('section', 'secondary').order('name');
     if (cls) setPrimaryClasses(cls);
@@ -61,7 +85,6 @@ const HeadTeacherDashboard = () => {
         const { data: st } = await supabase.from('students').select('*, class:classes(name)').in('class_id', classIds).order('full_name');
         if (st) { setPupils(st); setPrimaryStats(prev => ({...prev, students: st.length})); }
         
-        // We now pass the active Session and Term directly into the fetch function
         fetchBatches(classIds, settings?.current_session || "2025/2026", settings?.current_term || "1st Term");
     }
 
@@ -103,13 +126,13 @@ const HeadTeacherDashboard = () => {
     if (!error) { toast({ title: "Staff Created" }); loadData(); setNewStaff({ name: "", email: "", password: "", role: "", section: "primary", phone: "", assignedClass: "unassigned" }); }
   };
 
-const fetchBatches = async (primaryClassIds: string[], currentSession: string, currentTerm: string) => {
+  const fetchBatches = async (primaryClassIds: string[], currentSession: string, currentTerm: string) => {
       const { data } = await supabase.from('academic_results')
           .select('*, subject:subjects(name), class:classes(name), student:students(full_name)')
           .in('class_id', primaryClassIds)
-          .eq('session', currentSession) // Filters out old years
-          .eq('term', currentTerm)       // Filters out old terms
-          .order('created_at', { ascending: false }) // Forces the newest ones to the front
+          .eq('session', currentSession) 
+          .eq('term', currentTerm)       
+          .order('created_at', { ascending: false }) 
           .limit(10000);
           
       if (!data) return;
@@ -164,28 +187,46 @@ const fetchBatches = async (primaryClassIds: string[], currentSession: string, c
       loadData();
   };
 
-  useEffect(() => { if (broadsheetClass) generateBroadsheetPreview(); else setBroadsheetData(null); }, [broadsheetClass, schoolSettings]);
+  useEffect(() => {
+    if (broadsheetClass) generateBroadsheetPreview();
+    else { setBroadsheetData(null); setBroadsheetChipStatus("idle"); }
+  }, [broadsheetClass, schoolSettings]);
 
   const generateBroadsheetPreview = async () => {
       setLoading(true);
-      const { data: studs } = await supabase.from('students').select('*').eq('class_id', broadsheetClass).eq('is_active', true).order('full_name');
-      const { data: res } = await supabase.from('academic_results').select('*, subject:subjects(name)').eq('class_id', broadsheetClass).eq('session', schoolSettings.current_session).eq('term', schoolSettings.current_term).eq('is_approved', true);
-      setLoading(false);
-      if(!studs || studs.length === 0 || !res || res.length === 0) { setBroadsheetData(null); return; }
-      
-      const uniqueSubjects = Array.from(new Set(res.map((r: any) => r.subject?.name))).filter(Boolean) as string[];
-      const headers = ["Admission No", "Student Name", ...uniqueSubjects, "Total Score", "Average"];
-      const rows = studs.map(student => {
-          const rowObj: any = { "Admission No": student.admission_number, "Student Name": student.full_name };
-          let grandTotal = 0; let subCount = 0;
-          uniqueSubjects.forEach(subName => {
-              const scoreRec = res.find(r => r.student_id === student.id && r.subject?.name === subName);
-              if(scoreRec) { rowObj[subName] = scoreRec.total_score; grandTotal += scoreRec.total_score; subCount++; } else rowObj[subName] = "-"; 
-          });
-          rowObj["Total Score"] = grandTotal; rowObj["Average"] = subCount > 0 ? (grandTotal / subCount).toFixed(2) : 0;
-          return rowObj;
-      });
-      setBroadsheetData({ headers, rows });
+      setBroadsheetChipStatus("running");
+      try {
+        const { data: studs, error: studErr } = await supabase.from('students').select('*').eq('class_id', broadsheetClass).eq('is_active', true).order('full_name');
+        if (studErr) throw studErr;
+
+        const { data: res, error: resErr } = await supabase.from('academic_results').select('*, subject:subjects(name)').eq('class_id', broadsheetClass).eq('session', schoolSettings.current_session).eq('term', schoolSettings.current_term).eq('is_approved', true);
+        if (resErr) throw resErr;
+
+        if(!studs || studs.length === 0 || !res || res.length === 0) {
+          setBroadsheetData(null);
+          setBroadsheetChipStatus("done");
+          return;
+        }
+        
+        const uniqueSubjects = Array.from(new Set(res.map((r: any) => r.subject?.name))).filter(Boolean) as string[];
+        const headers = ["Admission No", "Student Name", ...uniqueSubjects, "Total Score", "Average"];
+        const rows = studs.map(student => {
+            const rowObj: any = { "Admission No": student.admission_number, "Student Name": student.full_name };
+            let grandTotal = 0; let subCount = 0;
+            uniqueSubjects.forEach(subName => {
+                const scoreRec = res.find(r => r.student_id === student.id && r.subject?.name === subName);
+                if(scoreRec) { rowObj[subName] = scoreRec.total_score; grandTotal += scoreRec.total_score; subCount++; } else rowObj[subName] = "-"; 
+            });
+            rowObj["Total Score"] = grandTotal; rowObj["Average"] = subCount > 0 ? (grandTotal / subCount).toFixed(2) : 0;
+            return rowObj;
+        });
+        setBroadsheetData({ headers, rows });
+        setBroadsheetChipStatus("done");
+      } catch {
+        setBroadsheetChipStatus("error");
+      } finally {
+        setLoading(false);
+      }
   };
 
   const downloadBroadsheet = () => {
@@ -199,10 +240,63 @@ const fetchBatches = async (primaryClassIds: string[], currentSession: string, c
 
   const toggleStudentStatus = async (id: string, currentStatus: boolean) => { await supabase.from('students').update({ is_active: !currentStatus }).eq('id', id); setPupils(prev => prev.map(s => s.id === id ? { ...s, is_active: !currentStatus } : s)); };
 
+  const handlePromoteStudents = async () => {
+    if (!promoFromClass || !promoToClass || selectedPromoIds.length === 0) {
+      toast({ variant: "destructive", title: "Missing Selection", description: "Select source class, destination, and at least one pupil." });
+      return;
+    }
+    if (promoFromClass === promoToClass) {
+      toast({ variant: "destructive", title: "Invalid Target", description: "Source and destination classes cannot be the same." });
+      return;
+    }
+
+    const fromName = primaryClasses.find(c => c.id === promoFromClass)?.name || "Class";
+    const toName = promoToClass === "GRADUATE" ? "Graduate" : (allClasses.find(c => c.id === promoToClass)?.name || "Next Class");
+    setPromoChipLabel(`${selectedPromoIds.length} pupils • ${fromName} → ${toName}`);
+    setPromoChipStatus("running");
+    setLoading(true);
+    let error = null;
+
+    if (promoToClass === "GRADUATE") {
+      const res = await supabase
+        .from('students')
+        .update({ is_active: false, section: 'graduated' })
+        .in('id', selectedPromoIds);
+      error = res.error;
+    } else {
+      const targetClassObj = allClasses.find(c => c.id === promoToClass);
+      const res = await supabase
+        .from('students')
+        .update({
+          class_id: promoToClass,
+          section: targetClassObj?.section || 'primary',
+          is_active: true
+        })
+        .in('id', selectedPromoIds);
+      error = res.error;
+    }
+
+    setLoading(false);
+    if (error) {
+      setPromoChipStatus("error");
+      toast({ variant: "destructive", title: "Promotion Failed", description: error.message });
+    } else {
+      setPromoChipStatus("done");
+      toast({
+        title: promoToClass === "GRADUATE" ? "Pupils Graduated!" : "Promotion Successful!",
+        description: `${selectedPromoIds.length} pupil(s) updated successfully.`
+      });
+      setPromoFromClass("");
+      setPromoToClass("");
+      setSelectedPromoIds([]);
+      loadData();
+    }
+  };
+
   if (!user) return null;
   const filteredPupils = pupils.filter(s => { const matchesClass = classFilter === 'all' || s.class_id === classFilter; const matchesSearch = s.full_name.toLowerCase().includes(searchQuery.toLowerCase()) || s.admission_number.toLowerCase().includes(searchQuery.toLowerCase()); return matchesClass && matchesSearch; });
 
- const BatchCard = ({ batch, isApproved }: { batch: any, isApproved: boolean }) => (
+  const BatchCard = ({ batch, isApproved }: { batch: any, isApproved: boolean }) => (
         <Dialog>
             <DialogTrigger asChild>
                 <Card className="hover:shadow-lg transition-all cursor-pointer border hover:border-green-400 group" onClick={() => setSelectedBatch(batch)}>
@@ -213,7 +307,6 @@ const fetchBatches = async (primaryClassIds: string[], currentSession: string, c
                         <div className="flex justify-between items-end text-sm text-gray-500">
                             <div className="flex flex-col">
                                 <span className="flex items-center gap-2 font-medium"><User className="w-4 h-4"/> <span className="truncate max-w-[150px]">{batch.uploaded_by}</span></span>
-                                {/* This will now reliably show the date and time! */}
                                 <span className="text-[11px] text-gray-400 mt-1">
                                     {batch.submitted_at ? `Submitted: ${new Date(batch.submitted_at).toLocaleString('en-NG', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}` : "Submitted: Just now"}
                                 </span>
@@ -228,7 +321,6 @@ const fetchBatches = async (primaryClassIds: string[], currentSession: string, c
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans pb-20">
-      {/* CSS For Printing the Broadsheet neatly in Landscape */}
       <style>{`
         @media print {
             body * { visibility: hidden; }
@@ -256,6 +348,7 @@ const fetchBatches = async (primaryClassIds: string[], currentSession: string, c
                 <TabsTrigger value="approved"><FileCheck className="w-4 h-4 mr-2 text-green-600"/> Approved</TabsTrigger>
                 <TabsTrigger value="broadsheet"><FileSpreadsheet className="w-4 h-4 mr-2"/> Broadsheets</TabsTrigger>
                 <TabsTrigger value="pupils"><Baby className="w-4 h-4 mr-2"/> Pupils</TabsTrigger>
+                <TabsTrigger value="promote"><ArrowUpRight className="w-4 h-4 mr-2"/> Promote</TabsTrigger>
                 <TabsTrigger value="staff"><Users className="w-4 h-4 mr-2"/> Staff Room</TabsTrigger>
                 <TabsTrigger value="settings"><Settings className="w-4 h-4 mr-2"/> Settings</TabsTrigger>
             </TabsList>
@@ -282,7 +375,7 @@ const fetchBatches = async (primaryClassIds: string[], currentSession: string, c
             <TabsContent value="approvals" className="print-hide"><div className="flex justify-between items-center mb-6"><h2 className="text-2xl font-bold font-serif text-green-900">Pending Approvals</h2></div>{pendingBatches.length === 0 ? <div className="text-center py-16 text-gray-400 bg-white rounded-xl border border-dashed">No pending results.</div> : <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{pendingBatches.map(b => <BatchCard key={b.id} batch={b} isApproved={false}/>)}</div>}</TabsContent>
             <TabsContent value="approved" className="print-hide"><div className="flex justify-between items-center mb-6"><h2 className="text-2xl font-bold font-serif text-green-900">Approved Results</h2>{approvedBatches.length > 0 && <Button variant="destructive" onClick={handleDeleteAllApproved}><ArchiveX className="w-4 h-4 mr-2"/> Clear All</Button>}</div>{approvedBatches.length === 0 ? <div className="text-center py-16 text-gray-400 bg-white rounded-xl border border-dashed">No approved results.</div> : <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{approvedBatches.map(b => <BatchCard key={b.id} batch={b} isApproved={true}/>)}</div>}</TabsContent>
 
-            <Dialog open={!!selectedBatch} onOpenChange={(o) => !o && setSelectedBatch(null)}>
+            <Dialog open={!!selectedBatch} onOpenChange={(o) => { if(!o) { setSelectedBatch(null); setDeleteConfirm(false); } }}>
                 <DialogContent className="max-w-4xl p-0 overflow-hidden bg-white rounded-xl border-none print-hide">
                     <DialogHeader className="bg-green-900 text-white p-6 pb-8"><DialogTitle className="text-2xl font-serif">{selectedBatch?.class_name} - {selectedBatch?.subject_name}</DialogTitle><p className="text-green-200 text-sm mt-1">{selectedBatch?.records.length} Students | {selectedBatch?.term}</p></DialogHeader>
                     <div className="p-6 max-h-[50vh] overflow-y-auto">
@@ -290,7 +383,24 @@ const fetchBatches = async (primaryClassIds: string[], currentSession: string, c
                         <div className="mt-8 text-right border-t pt-4"><p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1">Uploaded By</p><p className="font-bold text-green-900 text-lg font-serif">{selectedBatch?.uploaded_by}</p></div>
                     </div>
                     <div className="p-6 bg-slate-50 border-t flex justify-end gap-4">
-                        {!selectedBatch?.records[0]?.is_approved ? ( <><Button onClick={() => handleDeleteBatch(selectedBatch, false)} variant="outline" className="text-red-600">Reject Batch</Button><Button onClick={() => handleApproveBatch(selectedBatch)} className="bg-green-900 text-white">Approve Batch</Button></> ) : ( <Button onClick={() => handleDeleteBatch(selectedBatch, true)} variant="destructive"><Trash2 className="w-4 h-4 mr-2"/> Delete Approved Batch</Button> )}
+                        {deleteConfirm ? (
+                            <div className="flex items-center justify-between w-full animate-in fade-in zoom-in duration-200">
+                                <span className="text-red-600 font-bold text-sm">Are you sure? This cannot be undone.</span>
+                                <div className="flex gap-2">
+                                    <Button onClick={() => setDeleteConfirm(false)} variant="outline">Cancel</Button>
+                                    <Button onClick={() => handleDeleteBatch(selectedBatch, !!selectedBatch?.records[0]?.is_approved)} variant="destructive">Yes, Delete</Button>
+                                </div>
+                            </div>
+                        ) : (
+                            !selectedBatch?.records[0]?.is_approved ? ( 
+                                <>
+                                    <Button onClick={() => setDeleteConfirm(true)} variant="outline" className="text-red-600">Reject Batch</Button>
+                                    <Button onClick={() => handleApproveBatch(selectedBatch)} className="bg-green-900 text-white">Approve Batch</Button>
+                                </> 
+                            ) : ( 
+                                <Button onClick={() => setDeleteConfirm(true)} variant="destructive"><Trash2 className="w-4 h-4 mr-2"/> Delete Approved Batch</Button> 
+                            )
+                        )}
                     </div>
                 </DialogContent>
             </Dialog>
@@ -302,20 +412,36 @@ const fetchBatches = async (primaryClassIds: string[], currentSession: string, c
                         <CardTitle className="flex items-center gap-2"><FileSpreadsheet className="text-green-900"/> Primary Broadsheet</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <div className="bg-green-50 border border-green-100 p-4 rounded-lg mb-6 flex flex-col md:flex-row gap-4 items-center justify-between print-hide">
-                            <div><p className="text-sm font-bold text-green-900 uppercase">Current Term Output</p><p className="text-xs text-green-700">{schoolSettings.current_term} - {schoolSettings.current_session}</p></div>
-                            <div className="flex gap-4 w-full md:w-auto">
-                                <Select value={broadsheetClass} onValueChange={setBroadsheetClass}><SelectTrigger className="w-full md:w-[250px] bg-white"><SelectValue placeholder="Select Class to Preview"/></SelectTrigger><SelectContent>{primaryClasses.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>
-                                <Button onClick={() => window.print()} disabled={!broadsheetData || loading} variant="outline" className="border-green-900 text-green-900 hover:bg-green-50"><Printer className="w-4 h-4 mr-2"/> Print / Save PDF</Button>
-                                <Button onClick={downloadBroadsheet} disabled={!broadsheetData || loading} className="bg-green-900 text-white hover:bg-green-800 whitespace-nowrap">{loading ? <Loader2 className="animate-spin"/> : "Download CSV"}</Button>
+                        <div className="bg-green-50 border border-green-100 p-4 rounded-lg mb-6 flex flex-col gap-4 print-hide">
+                            <div className="flex flex-col md:flex-row gap-4 items-center justify-between">
+                                <div><p className="text-sm font-bold text-green-900 uppercase">Current Term Output</p><p className="text-xs text-green-700">{schoolSettings.current_term} - {schoolSettings.current_session}</p></div>
+                                <div className="flex flex-wrap gap-3 w-full md:w-auto">
+                                    <Select value={broadsheetClass} onValueChange={setBroadsheetClass}><SelectTrigger className="w-full md:w-[250px] bg-white"><SelectValue placeholder="Select Class to Preview"/></SelectTrigger><SelectContent>{primaryClasses.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>
+                                    <Button onClick={() => window.print()} disabled={!broadsheetData || loading} variant="outline" className="border-green-900 text-green-900 hover:bg-green-50"><Printer className="w-4 h-4 mr-2"/> Print / Save PDF</Button>
+                                    <Button onClick={downloadBroadsheet} disabled={!broadsheetData || loading} className="bg-green-900 text-white hover:bg-green-800 whitespace-nowrap">{loading ? <Loader2 className="animate-spin"/> : "Download CSV"}</Button>
+                                </div>
                             </div>
+                            {broadsheetChipStatus !== "idle" && (
+                              <div>
+                                <CallChip
+                                  icon="file"
+                                  name="broadsheet"
+                                  argument={primaryClasses.find(c => c.id === broadsheetClass)?.name || "Class"}
+                                  status={broadsheetChipStatus}
+                                  expectedMs={1400}
+                                  surfaceColor="#ffffff"
+                                  color="#14532d"
+                                  doneColor="#15803d"
+                                  onRetry={generateBroadsheetPreview}
+                                />
+                              </div>
+                            )}
                         </div>
                         
                         {loading ? (
                             <div className="flex justify-center py-12 print-hide"><Loader2 className="w-8 h-8 animate-spin text-green-900"/></div>
                         ) : broadsheetData ? (
                             <div id="printable-broadsheet" className="bg-white p-2 md:p-8 rounded-lg">
-                                {/* Print Header - Visually appealing for the PDF */}
                                 <div className="text-center mb-6 hidden print:block border-b-2 border-black pb-4">
                                     <h1 className="text-2xl font-bold font-serif text-green-900 tracking-wider">AL-MUSTAPHA MODEL COLLEGE</h1>
                                     <p className="text-[12px] font-medium text-gray-800">1, Ajao Mustapha Street Idi-Emi, Ogidi Area Ilorin, Kwara State.</p>
@@ -358,6 +484,143 @@ const fetchBatches = async (primaryClassIds: string[], currentSession: string, c
             </TabsContent>
 
             <TabsContent value="pupils" className="print-hide"><Card><CardHeader><CardTitle>Pupil Directory</CardTitle></CardHeader><CardContent><div className="flex flex-col md:flex-row gap-4 mb-4"><Input placeholder="Search..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="md:w-1/3"/><Select value={classFilter} onValueChange={setClassFilter}><SelectTrigger className="md:w-1/4"><SelectValue placeholder="Filter by Class" /></SelectTrigger><SelectContent><SelectItem value="all">All Classes</SelectItem>{primaryClasses.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select></div><div className="rounded-md border h-[500px] overflow-auto"><Table><TableHeader><TableRow><TableHead>Pupil</TableHead><TableHead>Class</TableHead><TableHead>Portal Access</TableHead></TableRow></TableHeader><TableBody>{filteredPupils.map(s => (<TableRow key={s.id}><TableCell className="font-medium"><div className="flex items-center gap-2"><Avatar className="w-8 h-8"><AvatarImage src={s.passport_url}/><AvatarFallback>{s.full_name[0]}</AvatarFallback></Avatar><div><div>{s.full_name}</div><div className="text-xs text-gray-500">{s.admission_number}</div></div></div></TableCell><TableCell><Badge variant="outline">{s.class?.name}</Badge></TableCell><TableCell><Switch checked={s.is_active} onCheckedChange={() => toggleStudentStatus(s.id, s.is_active)} /></TableCell></TableRow>))}</TableBody></Table></div></CardContent></Card></TabsContent>
+
+            {/* --- PROMOTE PUPILS TAB --- */}
+            <TabsContent value="promote" className="print-hide">
+                <Card className="border-t-4 border-t-green-900">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-green-900">
+                            <ArrowUpRight className="w-5 h-5" /> Promote or Graduate Pupils
+                        </CardTitle>
+                        <CardDescription>
+                            Move pupils to their next class for the new session, or mark final-year primary pupils as graduated. Uncheck any pupil repeating the class.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-6">
+                        <div className="bg-green-50/70 p-4 rounded-xl border border-green-100 space-y-4">
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                                <div className="space-y-2">
+                                    <Label className="text-xs font-bold uppercase text-green-900">From Current Class</Label>
+                                    <Select value={promoFromClass} onValueChange={setPromoFromClass}>
+                                        <SelectTrigger className="bg-white"><SelectValue placeholder="Select Current Class" /></SelectTrigger>
+                                        <SelectContent>
+                                            {primaryClasses.map(c => (
+                                                <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+
+                                <div className="space-y-2">
+                                    <Label className="text-xs font-bold uppercase text-green-900">Promote To / Action</Label>
+                                    <Select value={promoToClass} onValueChange={setPromoToClass}>
+                                        <SelectTrigger className="bg-white"><SelectValue placeholder="Select Destination" /></SelectTrigger>
+                                        <SelectContent>
+                                            {allClasses.filter(c => c.id !== promoFromClass).map(c => (
+                                                <SelectItem key={c.id} value={c.id}>{c.name} ({c.section})</SelectItem>
+                                            ))}
+                                            <SelectItem value="GRADUATE" className="font-bold text-amber-700">
+                                                Graduate (Complete Primary)
+                                            </SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+
+                                <Button
+                                    onClick={handlePromoteStudents}
+                                    disabled={loading || !promoFromClass || !promoToClass || selectedPromoIds.length === 0}
+                                    className="w-full bg-green-900 hover:bg-green-800 text-white font-bold"
+                                >
+                                    {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <ArrowUpRight className="w-4 h-4 mr-2" />}
+                                    {promoToClass === "GRADUATE" ? `Graduate (${selectedPromoIds.length})` : `Promote (${selectedPromoIds.length})`}
+                                </Button>
+                            </div>
+
+                            {promoChipStatus !== "idle" && (
+                              <div>
+                                <CallChip
+                                  icon="edit"
+                                  name="promote"
+                                  argument={promoChipLabel}
+                                  status={promoChipStatus}
+                                  expectedMs={1500}
+                                  surfaceColor="#ffffff"
+                                  color="#14532d"
+                                  doneColor="#15803d"
+                                  onRetry={handlePromoteStudents}
+                                />
+                              </div>
+                            )}
+                        </div>
+
+                        {promoFromClass && (
+                            <div className="rounded-xl border overflow-hidden">
+                                <div className="bg-slate-100 px-4 py-3 flex justify-between items-center border-b">
+                                    <span className="text-sm font-bold text-slate-700">
+                                        Eligible Pupils ({selectedPromoIds.length} of {pupils.filter(p => p.class_id === promoFromClass && p.is_active).length} selected)
+                                    </span>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => {
+                                            const activeInClass = pupils.filter(p => p.class_id === promoFromClass && p.is_active);
+                                            if (selectedPromoIds.length === activeInClass.length) setSelectedPromoIds([]);
+                                            else setSelectedPromoIds(activeInClass.map(s => s.id));
+                                        }}
+                                    >
+                                        {selectedPromoIds.length === pupils.filter(p => p.class_id === promoFromClass && p.is_active).length ? "Unselect All" : "Select All"}
+                                    </Button>
+                                </div>
+                                <div className="max-h-[400px] overflow-y-auto">
+                                    <Table>
+                                        <TableHeader>
+                                            <TableRow>
+                                                <TableHead className="w-12 text-center">Select</TableHead>
+                                                <TableHead>Pupil Name</TableHead>
+                                                <TableHead>Admission No</TableHead>
+                                                <TableHead>Status</TableHead>
+                                            </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                            {pupils.filter(p => p.class_id === promoFromClass && p.is_active).length === 0 ? (
+                                                <TableRow>
+                                                    <TableCell colSpan={4} className="text-center py-8 text-gray-400">No active pupils in this class.</TableCell>
+                                                </TableRow>
+                                            ) : (
+                                                pupils.filter(p => p.class_id === promoFromClass && p.is_active).map(pupil => {
+                                                    const isChecked = selectedPromoIds.includes(pupil.id);
+                                                    return (
+                                                        <TableRow key={pupil.id} className={isChecked ? "bg-green-50/30" : "opacity-60"}>
+                                                            <TableCell className="text-center">
+                                                                <Checkbox
+                                                                    checked={isChecked}
+                                                                    onCheckedChange={(checked) => {
+                                                                        if (checked) setSelectedPromoIds(prev => [...prev, pupil.id]);
+                                                                        else setSelectedPromoIds(prev => prev.filter(id => id !== pupil.id));
+                                                                    }}
+                                                                />
+                                                            </TableCell>
+                                                            <TableCell className="font-medium">{pupil.full_name}</TableCell>
+                                                            <TableCell className="text-xs font-mono text-gray-500">{pupil.admission_number}</TableCell>
+                                                            <TableCell>
+                                                                <Badge variant="outline" className={isChecked ? "bg-green-50 text-green-700 border-green-200" : "bg-amber-50 text-amber-700 border-amber-200"}>
+                                                                    {isChecked ? (promoToClass === "GRADUATE" ? "Will Graduate" : "Will Promote") : "Repeating Class"}
+                                                                </Badge>
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    );
+                                                })
+                                            )}
+                                        </TableBody>
+                                    </Table>
+                                </div>
+                            </div>
+                        )}
+                    </CardContent>
+                </Card>
+            </TabsContent>
+
             <TabsContent value="staff" className="print-hide"><Card><CardHeader><CardTitle>Primary Staff Room</CardTitle></CardHeader><CardContent><div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">{staff.map(s => (<div key={s.id} className="flex items-center gap-4 p-4 border rounded-lg bg-white shadow-sm"><Avatar className="h-12 w-12"><AvatarImage src={s.passport_url} /><AvatarFallback>{s.full_name[0]}</AvatarFallback></Avatar><div className="overflow-hidden"><div className="font-bold truncate">{s.full_name}</div><div className="text-xs text-gray-500 capitalize mb-1">{s.role.replace('_', ' ')}</div>{s.class_teacher_of && <Badge className="text-[10px] bg-purple-100 text-purple-700 hover:bg-purple-100">Class: {s.class_teacher_of.name}</Badge>}</div></div>))}</div></CardContent></Card></TabsContent>
         </Tabs>
       </main>

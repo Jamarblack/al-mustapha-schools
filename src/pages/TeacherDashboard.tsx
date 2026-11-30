@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Label } from "@/components/ui/label";
+import CallChip, { type CallChipStatus } from "@/components/ui/CallChip";
 import { useToast } from "@/hooks/use-toast";
 import { LogOut, Save, FileText, Loader2, User, BookOpen, School, Upload, Trash2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -34,6 +35,8 @@ const TeacherDashboard = () => {
   const [scores, setScores] = useState<Record<string, { test: string; mid: string; ass: string; exam: string }>>({});
   const [loading, setLoading] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
+  const [submitChipStatus, setSubmitChipStatus] = useState<CallChipStatus>("idle");
+  const [reportChipStatus, setReportChipStatus] = useState<CallChipStatus>("idle");
 
   const [myClassStudents, setMyClassStudents] = useState<any[]>([]);
   const [myClassDetails, setMyClassDetails] = useState<any>(null);
@@ -116,7 +119,8 @@ const TeacherDashboard = () => {
   const fetchClassList = async () => {
     if (!selectedClass) return;
     setLoading(true);
-    setClearConfirm(false); 
+    setClearConfirm(false);
+    setSubmitChipStatus("idle");
     const { data: stud } = await supabase.from('students').select('*').eq('class_id', selectedClass).eq('is_active', true).order('full_name');
     setStudents(stud || []);
     if (selectedSubject && stud) {
@@ -137,9 +141,10 @@ const TeacherDashboard = () => {
     setScores(prev => ({ ...prev, [id]: { ...prev[id], [field]: val } }));
   };
 
-const submitScores = async () => {
+  const submitScores = async () => {
     if (!selectedSubject) { toast({variant: "destructive", title: "Select a Subject first"}); return; }
     setLoading(true);
+    setSubmitChipStatus("running");
     
     const updates = students.map(s => {
         const t1 = Number(scores[s.id]?.test || 0); 
@@ -169,10 +174,9 @@ const submitScores = async () => {
             grade: grade, 
             is_approved: false,
             uploaded_by_name: user.full_name,
-            updated_at: new Date().toISOString() // Actively stamps the exact time for the Head Teacher
+            updated_at: new Date().toISOString()
         };
     });
-    
  
     const { error } = await supabase.from('academic_results').upsert(updates, { 
         onConflict: 'student_id, subject_id, session, term' 
@@ -180,8 +184,10 @@ const submitScores = async () => {
     
     setLoading(false);
     if (!error) {
+        setSubmitChipStatus("done");
         toast({ title: "Saved", description: "Academic scores uploaded successfully." });
     } else {
+        setSubmitChipStatus("error");
         toast({ variant: "destructive", title: "Database Error", description: error.message });
     }
   };
@@ -202,6 +208,7 @@ const submitScores = async () => {
     setClearConfirm(false);
 
     if (!error) {
+        setSubmitChipStatus("idle");
         toast({ title: "Cleared", description: "All scores for this sheet have been wiped." });
         const emptyScores: any = {};
         students.forEach(s => {
@@ -220,6 +227,7 @@ const submitScores = async () => {
 
   const openReportModal = async (s: any) => {
     setSelectedStudentReport(s);
+    setReportChipStatus("idle");
     setStudentPreviewResults([]); 
     const { data: results } = await supabase.from('academic_results').select('*, subject:subjects(name)').eq('student_id', s.id).eq('session', selectedSession).eq('term', selectedTerm);
     if (results) setStudentPreviewResults(results);
@@ -231,8 +239,9 @@ const submitScores = async () => {
     }
   };
 
- const saveReportDetails = async () => {
+  const saveReportDetails = async () => {
     if (!selectedStudentReport) return;
+    setReportChipStatus("running");
     
     const payload = { 
         student_id: selectedStudentReport.id, 
@@ -249,14 +258,19 @@ const submitScores = async () => {
     
     const { error } = await supabase.from('report_card_details').upsert(payload, { onConflict: 'student_id, session, term' });
     if (!error) { 
+        setReportChipStatus("done");
         toast({ title: "Saved", description: "Report details updated." }); 
-        setSelectedStudentReport(null); 
+        setTimeout(() => setSelectedStudentReport(null), 600);
     } else { 
+        setReportChipStatus("error");
         toast({ variant: "destructive", title: "Error", description: error.message }); 
     }
   };
 
   if (!user) return null;
+
+  const activeClassName = classes.find(c => c.id === selectedClass)?.name || "Class";
+  const activeSubjectName = subjects.find(s => s.id === selectedSubject)?.name || "Subject";
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans pb-20">
@@ -269,7 +283,7 @@ const submitScores = async () => {
         <Tabs defaultValue="profile" value={activeTab} onValueChange={setActiveTab} className="space-y-6">
             <TabsList className="grid w-full grid-cols-3 lg:w-[600px]"><TabsTrigger value="profile"><User className="w-4 h-4 mr-2"/> Profile</TabsTrigger><TabsTrigger value="results"><BookOpen className="w-4 h-4 mr-2"/> Subject Entry</TabsTrigger><TabsTrigger value="class" disabled={!myClassDetails}><School className="w-4 h-4 mr-2"/> My Class</TabsTrigger></TabsList>
 
-            <TabsContent value="profile"><Card><CardHeader><CardTitle>Teacher Profile</CardTitle></CardHeader><CardContent className="space-y-6 text-center md:text-left"><div className="flex flex-col md:flex-row gap-8 items-center"><div className="relative group"><Avatar className="w-32 h-32 border-4 border-slate-100 shadow-sm"><AvatarImage src={user.passport_url} /><AvatarFallback className="text-4xl">TC</AvatarFallback></Avatar><label htmlFor="upload-pass" className="absolute bottom-0 right-0 bg-blue-600 text-white p-2 rounded-full cursor-pointer shadow-md hover:bg-blue-700"><Upload className="w-4 h-4" /></label><input id="upload-pass" type="file" className="hidden" onChange={e => e.target.files && setMyPassport(e.target.files[0])} /></div><div className="space-y-2 flex-1"><div className="text-2xl font-bold">{user.full_name}</div><div className="text-gray-500 flex items-center gap-2 justify-center md:justify-start"><School className="w-4 h-4"/> {user.role.toUpperCase().replace('_', ' ')}</div>{myPassport && <Button onClick={handleProfileUpdate} disabled={loading} size="sm" className="mt-2 bg-blue-600">{loading ? <Loader2 className="animate-spin"/> : "Save New Photo"}</Button>}<div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 text-left"><div className="bg-slate-50 p-3 rounded border"><span className="text-xs font-bold text-slate-400 block uppercase">Email</span><span className="font-medium">{user.email}</span></div><div className="bg-slate-50 p-3 rounded border"><span className="text-xs font-bold text-slate-400 block uppercase">Login Password</span><span className="font-mono font-bold tracking-widest text-blue-600">{user.password}</span></div></div>{myClassDetails && <div className="mt-4 p-3 bg-purple-50 text-purple-700 rounded-md border border-purple-100 text-sm font-bold">⭐ You are the Class Teacher for {myClassDetails.name}</div>}</div></div></CardContent></Card></TabsContent>
+            <TabsContent value="profile"><Card><CardHeader><CardTitle>Teacher Profile</CardTitle></CardHeader><CardContent className="space-y-6 text-center md:text-left"><div className="flex flex-col md:flex-row gap-8 items-center"><div className="relative group"><Avatar className="w-32 h-32 border-4 border-slate-100 shadow-sm"><AvatarImage src={user.passport_url} /><AvatarFallback className="text-4xl">TC</AvatarFallback></Avatar><label htmlFor="upload-pass" className="absolute bottom-0 right-0 bg-blue-600 text-white p-2 rounded-full cursor-pointer shadow-md hover:bg-blue-700"><Upload className="w-4 h-4" /></label><input id="upload-pass" type="file" className="hidden" onChange={e => e.target.files && setMyPassport(e.target.files[0])} /></div><div className="space-y-2 flex-1"><div className="text-2xl font-bold">{user.full_name}</div><div className="text-gray-500 flex items-center gap-2 justify-center md:justify-start"><School className="w-4 h-4"/> {user.role.toUpperCase().replace('_', ' ')}</div>{myPassport && <Button onClick={handleProfileUpdate} disabled={loading} size="sm" className="mt-2 bg-blue-600">{loading ? <Loader2 className="animate-spin"/> : "Save New Photo"}</Button>}<div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 text-left"><div className="bg-slate-50 p-3 rounded border"><span className="text-xs font-bold text-slate-400 block uppercase">Email</span><span className="font-medium">{user.email}</span></div><div className="bg-slate-50 p-3 rounded border"><span className="text-xs font-bold text-slate-400 block uppercase">Login Password</span><span className="font-mono font-bold tracking-widest text-blue-600">{user.password}</span></div></div>{myClassDetails && <div className="mt-4 p-3 bg-purple-50 text-purple-700 rounded-md border border-purple-100 text-sm font-bold"> You are the Class Teacher for {myClassDetails.name}</div>}</div></div></CardContent></Card></TabsContent>
 
             <TabsContent value="results">
                 <Card className="border-t-4 border-t-blue-600">
@@ -316,23 +330,40 @@ const submitScores = async () => {
                                     </Table>
                                 </div>
                                 
-                                <div className="mt-6 flex flex-col md:flex-row justify-end items-center gap-4">
-                                    {clearConfirm ? (
-                                        <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-200 bg-red-50 p-2 rounded-lg border border-red-100 w-full md:w-auto justify-between">
-                                            <span className="text-red-600 font-bold text-sm ml-2">Clear all scores?</span>
-                                            <div className="flex gap-2">
-                                                <Button onClick={() => setClearConfirm(false)} variant="outline" size="sm" className="bg-white hover:bg-gray-100 text-gray-700 border-gray-200">Cancel</Button>
-                                                <Button onClick={handleClearScores} variant="destructive" size="sm" disabled={loading}>{loading ? <Loader2 className="w-4 h-4 animate-spin"/> : "Yes, WIPE"}</Button>
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <Button onClick={() => setClearConfirm(true)} variant="outline" className="text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700 w-full md:w-auto">
-                                            <Trash2 className="w-4 h-4 mr-2"/> Clear Sheet
-                                        </Button>
-                                    )}
-                                    <Button onClick={submitScores} disabled={loading} className="bg-green-600 hover:bg-green-700 w-full md:w-48">
-                                        {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin"/> : <Save className="w-4 h-4 mr-2"/>} Save All Results
-                                    </Button>
+                                <div className="mt-6 flex flex-col md:flex-row justify-between items-center gap-4">
+                                    <div>
+                                      {submitChipStatus !== "idle" && (
+                                        <CallChip
+                                          icon="edit"
+                                          name="upload_scores"
+                                          argument={`${activeSubjectName} • ${activeClassName} (${students.length})`}
+                                          status={submitChipStatus}
+                                          expectedMs={1400}
+                                          surfaceColor="#f8fafc"
+                                          color="#0f172a"
+                                          doneColor="#15803d"
+                                          onRetry={submitScores}
+                                        />
+                                      )}
+                                    </div>
+                                    <div className="flex flex-col md:flex-row items-center gap-4 w-full md:w-auto justify-end">
+                                      {clearConfirm ? (
+                                          <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-200 bg-red-50 p-2 rounded-lg border border-red-100 w-full md:w-auto justify-between">
+                                              <span className="text-red-600 font-bold text-sm ml-2">Clear all scores?</span>
+                                              <div className="flex gap-2">
+                                                  <Button onClick={() => setClearConfirm(false)} variant="outline" size="sm" className="bg-white hover:bg-gray-100 text-gray-700 border-gray-200">Cancel</Button>
+                                                  <Button onClick={handleClearScores} variant="destructive" size="sm" disabled={loading}>{loading ? <Loader2 className="w-4 h-4 animate-spin"/> : "Yes, WIPE"}</Button>
+                                              </div>
+                                          </div>
+                                      ) : (
+                                          <Button onClick={() => setClearConfirm(true)} variant="outline" className="text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700 w-full md:w-auto">
+                                              <Trash2 className="w-4 h-4 mr-2"/> Clear Sheet
+                                          </Button>
+                                      )}
+                                      <Button onClick={submitScores} disabled={loading} className="bg-green-600 hover:bg-green-700 w-full md:w-48">
+                                          {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin"/> : <Save className="w-4 h-4 mr-2"/>} Save All Results
+                                      </Button>
+                                    </div>
                                 </div>
                             </>
                         )}
@@ -354,6 +385,21 @@ const submitScores = async () => {
                     </div>
                     <div className="bg-white p-4 rounded-lg border shadow-sm"><h4 className="font-bold text-sm mb-3 text-purple-700">Psychomotor Skills (1-5)</h4><div className="grid grid-cols-2 md:grid-cols-5 gap-x-4 gap-y-2">{Object.keys(reportData.skills).map(skill => (<div key={skill}><Label className="text-[10px] uppercase font-bold text-gray-500">{skill}</Label><Input type="number" max={5} className="h-8" value={(reportData.skills as any)[skill]} onChange={(e) => setReportData({...reportData, skills: {...reportData.skills, [skill]: Number(e.target.value)}})} /></div>))}</div></div>
                 </div>
+                {reportChipStatus !== "idle" && (
+                  <div className="mb-2">
+                    <CallChip
+                      icon="edit"
+                      name="report_details"
+                      argument={selectedStudentReport?.full_name || "Student"}
+                      status={reportChipStatus}
+                      expectedMs={1100}
+                      surfaceColor="#faf5ff"
+                      color="#581c87"
+                      doneColor="#7e22ce"
+                      onRetry={saveReportDetails}
+                    />
+                  </div>
+                )}
                 <Button onClick={saveReportDetails} className="w-full bg-purple-600 hover:bg-purple-700 h-12 text-lg">Save Report Details</Button>
             </DialogContent>
         </Dialog>

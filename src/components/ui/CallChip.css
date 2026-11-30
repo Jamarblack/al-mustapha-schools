@@ -1,0 +1,126 @@
+/* src/components/ui/CallChip.css */
+.call-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: var(--cc-size, 34px);
+  padding: 0 var(--cc-pad, 12px);
+  gap: var(--cc-gap, 7px);
+  border-radius: var(--cc-radius, 10px);
+  background: var(--cc-surface, #f1f5f9);
+  color: var(--cc-color, #0f172a);
+  font-size: var(--cc-font, 13px);
+  line-height: 1;
+  overflow: hidden;
+  user-select: none;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.15s ease;
+}
+
+.call-chip[data-pressed] {
+  transform: scale(0.97);
+}
+
+.call-chip[data-status="done"] {
+  background: color-mix(in srgb, var(--cc-done, #22c55e) var(--cc-wash-pct, 14%), var(--cc-surface, #f1f5f9));
+  border-color: color-mix(in srgb, var(--cc-done, #22c55e) 35%, transparent);
+}
+
+.call-chip[data-status="error"] {
+  background: color-mix(in srgb, var(--cc-error, #ef4444) var(--cc-wash-pct, 14%), var(--cc-surface, #f1f5f9));
+  border-color: color-mix(in srgb, var(--cc-error, #ef4444) 40%, transparent);
+}
+
+.call-chip__fill {
+  position: absolute;
+  inset: 0;
+  background: var(--cc-progress, currentColor);
+  opacity: var(--cc-progress-pct, 8%);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform var(--cc-expected, 2500ms) cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.call-chip[data-status="done"] .call-chip__fill {
+  background: var(--cc-done, #22c55e);
+  transition: transform 0.25s ease-out;
+}
+
+.call-chip__slot {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: calc(var(--cc-font, 13px) + 4px);
+  height: calc(var(--cc-font, 13px) + 4px);
+  flex-shrink: 0;
+}
+
+.call-chip__glyph {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.65) rotate(-12deg);
+  transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.call-chip__glyph[data-state="in"] {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+
+.call-chip[data-status="done"] .call-chip__glyph[data-state="in"] {
+  color: var(--cc-done, #22c55e);
+}
+
+.call-chip[data-status="error"] .call-chip__glyph[data-state="in"] {
+  color: var(--cc-error, #ef4444);
+}
+
+.call-chip__name {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  position: relative;
+}
+
+.call-chip__arg {
+  opacity: 0.68;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+  position: relative;
+}
+
+.call-chip__timer {
+  margin-left: auto;
+  padding-left: 6px;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85em;
+  opacity: 0.6;
+  white-space: nowrap;
+  position: relative;
+}
+
+.call-chip__retry {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.call-chip__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

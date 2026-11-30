@@ -105,12 +105,12 @@ const handleStartListening = () => {
       {isOpen && (
         <div className="w-80 bg-white border border-gray-200 rounded-2xl shadow-2xl mb-4 overflow-hidden flex flex-col">
           {/* Header */}
-          <div className="bg-yellow-100 text-green-900 p-4 flex justify-between items-center">
+          <div className="bg-green-800 text-green-950 p-4 flex justify-between items-center">
             <div className="flex items-center gap-2">
               <img src={botI} alt="Assistant" className="w-5 h-5" />
               <h3 className="font-bold text-sm">School Assistant</h3>
             </div>
-            <button onClick={() => setIsOpen(false)} className="text-gray-400 hover:text-green-900">
+            <button onClick={() => setIsOpen(false)} className="text-gray-950 hover:text-green-900">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -131,8 +131,8 @@ const handleStartListening = () => {
                 <div 
                   className={`p-3 text-sm max-w-[85%] ${
                     msg.role === 'user' 
-                      ? 'bg-blue-600 text-white rounded-2xl rounded-br-none shadow-sm' 
-                      : 'bg-white border border-blue-100 text-slate-800 rounded-2xl rounded-tl-none shadow-sm'
+                      ? 'bg-green-900 text-white rounded-2xl rounded-br-none shadow-sm' 
+                      : 'bg-white border border-green-100 text-slate-800 rounded-2xl rounded-tl-none shadow-sm'
                   }`}
                 >
                   {msg.content}
@@ -141,7 +141,7 @@ const handleStartListening = () => {
             ))}
             
             {isLoading && (
-              <div className="flex items-center gap-2 text-blue-600 text-sm">
+              <div className="flex items-center gap-2 text-green-100 text-sm">
                 <Loader2 className="w-4 h-4 animate-spin" /> Thinking...
               </div>
             )}
@@ -167,13 +167,13 @@ const handleStartListening = () => {
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && sendMessage(inputText)}
-              className="border-gray-200 focus-visible:ring-blue-500 rounded-full"
+              className="border-gray-200 focus-visible:ring-green-500 rounded-full"
               disabled={isLoading}
             />
             
             <Button 
               size="icon" 
-              className="shrink-0 rounded-full bg-blue-600 hover:bg-blue-700"
+              className="shrink-0 rounded-full bg-green-900 hover:bg-green-700"
               onClick={() => sendMessage(inputText)}
               disabled={isLoading || !inputText.trim()}
             >
@@ -196,7 +196,7 @@ const handleStartListening = () => {
         {/* The Toggle Button */}
         <button 
           onClick={() => setIsOpen(!isOpen)}
-          className="w-14 h-14 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-lg flex items-center justify-center transition-transform hover:scale-105 z-10"
+          className="w-14 h-14 bg-green-900 hover:bg-green-700 text-white rounded-full shadow-lg flex items-center justify-center transition-transform hover:scale-105 z-10"
         >
           {isOpen ? <X className="w-6 h-6" /> : <img src={botI} alt="Assistant" className="w-8 h-8 object-contain" /> }
         </button>
